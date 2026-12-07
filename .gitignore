@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+chat.db
+chat.db-wal
+chat.db-shm
+bench_results.json
