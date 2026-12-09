@@ -1,0 +1,488 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>LAN Chat</title>
+<style>
+  :root {
+    --fog: #E6ECF1;  --paper: #FFFFFF;  --ink: #12202B;  --ink-soft: #5B6B78;
+    --line: #D3DCE3; --signal: #1F5FBF; --signal-ink: #FFFFFF;
+    --amber: #A85F00; --red: #B3261E; --green: #1E8E5A;
+    --font: "Avenir Next", "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { font: 16px/1.4 var(--font); color: var(--ink); background: var(--fog); }
+  button, input, select { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  :focus-visible { outline: 3px solid var(--signal); outline-offset: 2px; }
+  .hidden { display: none !important; }
+
+  /* ---------- sign-in ---------- */
+  #auth { min-height: 100dvh; display: grid; place-items: center; padding: 24px; }
+  .auth-box { width: min(380px, 100%); background: var(--paper); border: 1px solid var(--line);
+              border-radius: 14px; padding: 28px 24px; }
+  .auth-box h1 { margin: 0 0 4px; font-size: 26px; letter-spacing: -0.02em; }
+  .auth-box p { margin: 0 0 20px; color: var(--ink-soft); }
+  .seg { display: flex; gap: 4px; background: var(--fog); padding: 4px; border-radius: 10px; margin-bottom: 16px; }
+  .seg button { flex: 1; border: 0; background: transparent; padding: 8px; border-radius: 7px; color: var(--ink-soft); }
+  .seg button[aria-pressed="true"] { background: var(--paper); color: var(--ink); font-weight: 600; }
+  label { display: block; font-size: 14px; color: var(--ink-soft); margin: 12px 0 4px; }
+  input[type=text], input[type=password] { width: 100%; padding: 11px 12px; border: 1px solid var(--line);
+              border-radius: 9px; background: var(--paper); font-size: 16px; }
+  .primary { width: 100%; margin-top: 18px; padding: 12px; border: 0; border-radius: 9px;
+             background: var(--signal); color: var(--signal-ink); font-weight: 600; }
+  .error { color: var(--red); min-height: 1.4em; margin: 10px 0 0; font-size: 14px; }
+
+  /* ---------- app shell: two panes on wide screens, one pane (list OR chat) on phones ---------- */
+  #app { height: 100dvh; display: grid; grid-template-columns: 320px 1fr; }
+  aside { background: var(--paper); border-right: 1px solid var(--line); display: flex; flex-direction: column;
+          min-height: 0; padding-top: env(safe-area-inset-top); }
+  .me { display: flex; align-items: center; gap: 10px; padding: 14px 16px; border-bottom: 1px solid var(--line); }
+  .me b { flex: 1; font-size: 17px; overflow: hidden; text-overflow: ellipsis; }
+  .link { background: none; border: 0; color: var(--signal); padding: 4px 6px; }
+  .scroll { overflow-y: auto; flex: 1; min-height: 0; }
+  h2 { font-size: 13px; font-weight: 600; color: var(--ink-soft); margin: 18px 16px 6px; }
+  .row { display: flex; align-items: center; gap: 10px; width: 100%; padding: 11px 16px; border: 0;
+         background: none; text-align: left; border-left: 3px solid transparent; }
+  .row:hover { background: #F2F6F9; }
+  .row[aria-current="true"] { background: #EAF1FB; border-left-color: var(--signal); }
+  .row .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: #B9C4CC; flex: none; }
+  .dot.on { background: var(--green); }
+  .badge { background: var(--signal); color: #fff; font-size: 12px; min-width: 20px; padding: 1px 6px;
+           border-radius: 10px; text-align: center; }
+  .count { color: var(--ink-soft); font-size: 13px; }
+  .join-btn { border: 1px solid var(--signal); color: var(--signal); background: none; border-radius: 7px; padding: 3px 10px; font-size: 14px; }
+  .newgroup { display: flex; gap: 8px; padding: 6px 16px 14px; }
+  .newgroup input { flex: 1; min-width: 0; padding: 8px 10px; }
+  .newgroup button { border: 1px solid var(--line); background: var(--paper); border-radius: 9px; padding: 0 12px; }
+
+  main { display: flex; flex-direction: column; min-height: 0; min-width: 0; padding-top: env(safe-area-inset-top); }
+  .chat-head { display: flex; align-items: center; gap: 10px; padding: 12px 16px; background: var(--paper);
+               border-bottom: 1px solid var(--line); }
+  .chat-head h3 { margin: 0; font-size: 17px; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .back { display: none; border: 0; background: none; font-size: 22px; line-height: 1; padding: 2px 8px 2px 0; }
+  .net { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ink-soft); white-space: nowrap; }
+  .net .dot.on { background: var(--green); } .net .dot.wait { background: var(--amber); } .net .dot.off { background: var(--red); }
+  select { border: 1px solid var(--line); background: var(--paper); border-radius: 8px; padding: 4px 6px; font-size: 13px; }
+
+  #log { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 16px; display: flex; flex-direction: column; gap: 6px; }
+  .empty { margin: auto; color: var(--ink-soft); text-align: center; max-width: 28ch; }
+  .msg { max-width: min(78%, 520px); padding: 8px 12px 6px; border-radius: 16px 16px 16px 4px; background: var(--paper);
+         border: 1px solid var(--line); align-self: flex-start; word-wrap: anywhere; white-space: pre-wrap; }
+  .msg.me { align-self: flex-end; background: var(--signal); color: var(--signal-ink); border-color: var(--signal);
+            border-radius: 16px 16px 4px 16px; }
+  .msg .who { font-size: 13px; font-weight: 600; color: var(--signal); margin-bottom: 1px; }
+  .msg .meta { font-size: 11.5px; opacity: .72; margin-top: 2px; text-align: right; white-space: normal; }
+  .msg.pending { background: #FFF6E5; color: var(--ink); border-color: #EBCB8B; }
+  .msg.pending .meta { color: var(--amber); opacity: 1; }
+  .msg.failed { background: #FDECEA; color: var(--ink); border-color: #E8A7A2; }
+  .msg.failed .meta { color: var(--red); opacity: 1; }
+
+  .composer { display: flex; gap: 8px; padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); background: var(--paper);
+              border-top: 1px solid var(--line); }
+  .composer input { flex: 1; min-width: 0; padding: 11px 14px; border: 1px solid var(--line); border-radius: 22px; }
+  .composer button { border: 0; background: var(--signal); color: var(--signal-ink); font-weight: 600; padding: 0 20px; border-radius: 22px; }
+  .composer button:disabled { opacity: .45; }
+  .placeholder { margin: auto; color: var(--ink-soft); }
+
+  #toast { position: fixed; left: 50%; bottom: 80px; transform: translateX(-50%); background: var(--ink); color: #fff;
+           padding: 9px 16px; border-radius: 10px; font-size: 14px; max-width: 90vw; }
+
+  @media (max-width: 760px) {
+    #app { grid-template-columns: 1fr; }
+    #app.in-chat aside { display: none; }
+    #app:not(.in-chat) main { display: none; }
+    .back { display: block; }
+  }
+</style>
+</head>
+<body>
+
+<!-- ============ sign in / register ============ -->
+<section id="auth">
+  <form class="auth-box" id="authForm">
+    <h1>LAN Chat</h1>
+    <p>Messages stay on this Wi-Fi network.</p>
+    <div class="seg" role="group" aria-label="Mode">
+      <button type="button" id="modeLogin" aria-pressed="true">Sign in</button>
+      <button type="button" id="modeRegister" aria-pressed="false">Create account</button>
+    </div>
+    <label for="u">Username</label>
+    <input type="text" id="u" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="32" required>
+    <label for="p">Password</label>
+    <input type="password" id="p" autocomplete="current-password" minlength="4" required>
+    <button class="primary" id="authBtn" type="submit">Sign in</button>
+    <p class="error" id="authErr" role="alert"></p>
+  </form>
+</section>
+
+<!-- ============ chat ============ -->
+<div id="app" class="hidden">
+  <aside>
+    <div class="me"><b id="meName"></b><button class="link" id="logout">Sign out</button></div>
+    <div class="scroll">
+      <h2>Groups</h2>
+      <div id="groupList"></div>
+      <form class="newgroup" id="newGroupForm">
+        <input type="text" id="newGroup" placeholder="New or existing group" maxlength="32" aria-label="Group name">
+        <button type="submit">Join</button>
+      </form>
+      <h2>People</h2>
+      <div id="userList"></div>
+    </div>
+  </aside>
+
+  <main>
+    <div class="chat-head">
+      <button class="back" id="back" aria-label="Back to conversations">&#8249;</button>
+      <h3 id="title">Pick a conversation</h3>
+      <button class="link hidden" id="leave">Leave</button>
+      <div class="net"><span class="dot off" id="netDot"></span><span id="netText">offline</span></div>
+      <select id="proto" aria-label="Application-layer protocol">
+        <option value="ws">WebSocket</option>
+        <option value="sse">HTTP + SSE</option>
+      </select>
+    </div>
+    <div id="log"><div class="placeholder">Choose a person or a group.</div></div>
+    <form class="composer" id="composer">
+      <input type="text" id="text" placeholder="Message" autocomplete="off" maxlength="2000" aria-label="Message" disabled>
+      <button id="sendBtn" type="submit" disabled>Send</button>
+    </form>
+  </main>
+</div>
+<div id="toast" class="hidden" role="status"></div>
+
+<script>
+"use strict";
+/* =====================================================================
+   LAN Chat client.
+   Reliability rules (these implement "no loss / no duplication / instant sync"):
+   1. Each message gets a random id (cid). It stays in the OUTBOX until the server
+      confirms it. After any reconnect the whole outbox is re-sent; the server
+      ignores ids it has already stored -> at-least-once sending, exactly-once effect.
+   2. The server numbers every stored message with `seq`. We keep the highest seq we
+      have seen (lastSeq) and send it when (re)connecting; the server replays
+      everything newer. Messages are stored in a Map keyed by seq, so a message
+      received twice (live + replay) can never be shown twice.
+   3. Everything is saved to localStorage, so the chat log survives page reloads.
+   ===================================================================== */
+const $ = (s) => document.querySelector(s);
+const S = {
+  user: null, token: null,
+  proto: localStorage.getItem("chat:proto") || "ws",
+  lastSeq: 0, msgs: new Map(), outbox: [], rttBySeq: {},
+  users: [], groups: [], cur: null, unread: {},
+  state: "offline", rtt: null, lastPong: 0, retry: 0, gen: 0, transport: null, reconnectTimer: null,
+};
+
+/* ------------------------------ helpers ------------------------------ */
+const convKey = (m) => m.to_type === "group" ? "g:" + m.to : "u:" + (m.from === S.user ? m.to : m.from);
+const curKey = () => S.cur ? S.cur.type[0] === "g" ? "g:" + S.cur.name : "u:" + S.cur.name : null;
+const newId = () => (crypto.randomUUID ? crypto.randomUUID().replace(/-/g, "") : Math.random().toString(16).slice(2) + Date.now().toString(16));
+const fmtTime = (sec) => new Date(sec * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+let toastTimer;
+function toast(text) {
+  const t = $("#toast"); t.textContent = text; t.classList.remove("hidden");
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.add("hidden"), 3500);
+}
+
+/* ------------------------------ local storage ------------------------------ */
+let saveTimer;
+function save() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    try {
+      localStorage.setItem("chat:data:" + S.user, JSON.stringify({
+        lastSeq: S.lastSeq, msgs: [...S.msgs.values()], outbox: S.outbox }));
+    } catch (e) { /* storage full or disabled: the server still has everything */ }
+  }, 250);
+}
+function load() {
+  try {
+    const d = JSON.parse(localStorage.getItem("chat:data:" + S.user) || "null");
+    if (d) { S.lastSeq = d.lastSeq || 0; d.msgs.forEach((m) => S.msgs.set(m.seq, m)); S.outbox = d.outbox || []; }
+  } catch (e) { /* ignore corrupt data */ }
+}
+
+/* ------------------------------ sign in ------------------------------ */
+let mode = "login";
+function setMode(m) {
+  mode = m;
+  $("#modeLogin").setAttribute("aria-pressed", m === "login");
+  $("#modeRegister").setAttribute("aria-pressed", m === "register");
+  $("#authBtn").textContent = m === "login" ? "Sign in" : "Create account";
+  $("#p").autocomplete = m === "login" ? "current-password" : "new-password";
+  $("#authErr").textContent = "";
+}
+$("#modeLogin").onclick = () => setMode("login");
+$("#modeRegister").onclick = () => setMode("register");
+$("#authForm").onsubmit = async (e) => {
+  e.preventDefault();
+  $("#authErr").textContent = "";
+  try {
+    const r = await fetch(mode === "login" ? "/api/login" : "/api/register", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: $("#u").value.trim(), password: $("#p").value }) });
+    const d = await r.json();
+    if (!r.ok) { $("#authErr").textContent = d.error || "Failed"; return; }
+    localStorage.setItem("chat:session", JSON.stringify({ user: d.user, token: d.token }));
+    start(d.user, d.token);
+  } catch (err) { $("#authErr").textContent = "Cannot reach the server"; }
+};
+$("#logout").onclick = () => { localStorage.removeItem("chat:session"); stop(); location.reload(); };
+
+/* ------------------------------ transports ------------------------------ */
+/* Both expose  send(frame) -> Promise<bool>  and  close(), and deliver frames to onFrame(). */
+function openTransport() {
+  closeTransport();
+  const gen = ++S.gen;                          // events from older transports are ignored
+  setState("connecting");
+  if (S.proto === "ws") {                       // ---- protocol 1: WebSocket ----
+    const ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws");
+    S.transport = {
+      send: async (f) => { if (ws.readyState !== 1) return false; ws.send(JSON.stringify(f)); return true; },
+      close: () => { try { ws.close(); } catch (e) {} },
+    };
+    ws.onopen = () => ws.send(JSON.stringify({ t: "hello", token: S.token, last_seq: S.lastSeq }));
+    ws.onmessage = (e) => { if (gen === S.gen) onFrame(JSON.parse(e.data)); };
+    ws.onclose = () => { if (gen === S.gen) onDown(); };
+  } else {                                      // ---- protocol 2: HTTP + Server-Sent Events ----
+    const es = new EventSource("/sse?token=" + encodeURIComponent(S.token) + "&last_seq=" + S.lastSeq);
+    S.transport = {
+      send: async (f) => {
+        try {
+          const r = await fetch("/api/frame", { method: "POST",
+            headers: { "Content-Type": "application/json", Authorization: "Bearer " + S.token }, body: JSON.stringify(f) });
+          if (r.status === 401) { authLost(); return false; }
+          if (!r.ok) return false;
+          if (gen === S.gen) onFrame(await r.json());        // the HTTP response carries the ack
+          return true;
+        } catch (e) { return false; }
+      },
+      close: () => es.close(),
+    };
+    es.onmessage = (e) => { if (gen === S.gen) onFrame(JSON.parse(e.data)); };
+    es.onerror = () => { if (gen === S.gen) { es.close(); onDown(); } };
+  }
+}
+function closeTransport() { S.gen++; if (S.transport) S.transport.close(); S.transport = null; }
+function onDown() {
+  if (S.state === "offline" && S.reconnectTimer) return;
+  setState("offline");
+  const delay = Math.min(3000, 250 * 2 ** S.retry++);   // 0.25s, 0.5s, 1s, 2s, 3s, 3s ...
+  clearTimeout(S.reconnectTimer);
+  S.reconnectTimer = setTimeout(() => { S.reconnectTimer = null; openTransport(); }, delay);
+}
+function reconnectNow() {
+  clearTimeout(S.reconnectTimer); S.reconnectTimer = null; S.retry = 0; openTransport();
+}
+async function authLost() { toast("Session expired, please sign in again"); localStorage.removeItem("chat:session"); setTimeout(() => location.reload(), 1200); }
+
+function setState(s) {
+  S.state = s;
+  const dot = $("#netDot");
+  dot.className = "dot " + (s === "online" ? "on" : s === "connecting" ? "wait" : "off");
+  $("#netText").textContent = s === "online" ? (S.rtt != null ? `online · ${S.rtt} ms` : "online")
+                            : s === "connecting" ? "connecting…" : "offline · retrying";
+  updateComposer(); if (S.cur) renderLog();
+}
+
+/* heartbeat: measures round-trip time and detects half-dead connections (phone slept, Wi-Fi roamed) */
+setInterval(() => {
+  if (S.state !== "online") return;
+  if (performance.now() - S.lastPong > 15000) { closeTransport(); onDown(); return; }
+  S.transport.send({ t: "ping", ts: performance.now() });
+}, 5000);
+window.addEventListener("online", () => S.user && reconnectNow());
+document.addEventListener("visibilitychange", () => { if (!document.hidden && S.user && S.state !== "online") reconnectNow(); });
+
+/* ------------------------------ incoming frames ------------------------------ */
+function onFrame(f) {
+  switch (f.t) {
+    case "ready":
+      S.retry = 0; S.lastPong = performance.now(); setState("online"); flushOutbox(true); break;
+    case "batch": f.msgs.forEach((m) => addMsg(m, false)); renderList(); if (S.cur) renderLog(); break;
+    case "msg": addMsg(f, true); renderList(); break;
+    case "ack": settle(f.cid, f.seq); if (S.cur) renderLog(); save(); break;
+    case "dir": S.users = f.users; renderList(); break;
+    case "groups": S.groups = f.groups; renderList(); updateComposer(); break;
+    case "pong": S.lastPong = performance.now(); S.rtt = Math.round(performance.now() - f.ts); setState(S.state); break;
+    case "error":
+      if (f.cid) failEntry(f.cid, f.msg);
+      else if (f.msg === "authentication failed") authLost();
+      else toast(f.msg);
+      break;
+  }
+}
+
+function addMsg(m, live) {
+  if (S.msgs.has(m.seq)) return;                // duplicate (live + replay): ignored
+  S.msgs.set(m.seq, m);
+  S.lastSeq = Math.max(S.lastSeq, m.seq);
+  if (m.from === S.user) settle(m.cid, m.seq);
+  const key = convKey(m);
+  if (key === curKey()) { if (live) renderLog(true); }
+  else if (live && m.from !== S.user) S.unread[key] = (S.unread[key] || 0) + 1;
+  save();
+}
+
+/* ------------------------------ outgoing ------------------------------ */
+function sendMessage(text) {
+  if (!S.cur) return;
+  const e = { cid: newId(), to_type: S.cur.type, to: S.cur.name, text, ts: Date.now() / 1000, sentAt: 0, attempts: 0 };
+  S.outbox.push(e); save(); renderLog(true); trySend(e);
+}
+async function trySend(e) {
+  if (S.state !== "online" || !S.transport) return;
+  e.sentAt = performance.now(); e.attempts++;
+  await S.transport.send({ t: "send", cid: e.cid, to_type: e.to_type, to: e.to, text: e.text });
+}
+function flushOutbox(all) {                      // resend what the server has not confirmed
+  const now = performance.now();
+  S.outbox.forEach((e) => { if (!e.failed && (all || !e.sentAt || now - e.sentAt > 4000)) trySend(e); });
+}
+setInterval(() => flushOutbox(false), 2000);
+
+function settle(cid, seq) {                      // server confirmed this message
+  const i = S.outbox.findIndex((e) => e.cid === cid);
+  if (i < 0) return;
+  const e = S.outbox[i];
+  S.rttBySeq[seq] = e.attempts === 1 && e.sentAt ? Math.round(performance.now() - e.sentAt) : null;
+  S.outbox.splice(i, 1);
+}
+function failEntry(cid, reason) {
+  const e = S.outbox.find((x) => x.cid === cid);
+  if (e) { e.failed = reason; save(); renderLog(); }
+  toast(reason);
+}
+
+/* ------------------------------ rendering ------------------------------ */
+function renderList() {
+  $("#meName").textContent = S.user;
+  const gl = $("#groupList"); gl.textContent = "";
+  S.groups.forEach((g) => {
+    const key = "g:" + g.n;
+    const row = document.createElement("button");
+    row.className = "row"; row.type = "button";
+    if (key === curKey()) row.setAttribute("aria-current", "true");
+    row.innerHTML = '<span class="name"></span><span class="count"></span>';
+    row.querySelector(".name").textContent = "# " + g.n;
+    row.querySelector(".count").textContent = g.m + (g.m === 1 ? " member" : " members");
+    if (!g.joined) {
+      const b = document.createElement("span"); b.className = "join-btn"; b.textContent = "Join";
+      row.appendChild(b);
+      row.onclick = () => joinGroup(g.n);
+    } else {
+      if (S.unread[key]) { const b = document.createElement("span"); b.className = "badge"; b.textContent = S.unread[key]; row.appendChild(b); }
+      row.onclick = () => openConv("group", g.n);
+    }
+    gl.appendChild(row);
+  });
+  if (!S.groups.length) gl.innerHTML = '<div class="count" style="padding:4px 16px">No groups yet</div>';
+
+  const ul = $("#userList"); ul.textContent = "";
+  S.users.filter((u) => u.n !== S.user).forEach((u) => {
+    const key = "u:" + u.n;
+    const row = document.createElement("button");
+    row.className = "row"; row.type = "button";
+    if (key === curKey()) row.setAttribute("aria-current", "true");
+    row.innerHTML = '<span class="dot"></span><span class="name"></span>';
+    row.querySelector(".dot").classList.toggle("on", u.on);
+    row.querySelector(".name").textContent = u.n;
+    if (S.unread[key]) { const b = document.createElement("span"); b.className = "badge"; b.textContent = S.unread[key]; row.appendChild(b); }
+    row.onclick = () => openConv("user", u.n);
+    ul.appendChild(row);
+  });
+  if (!S.users.some((u) => u.n !== S.user)) ul.innerHTML = '<div class="count" style="padding:4px 16px">Nobody else has signed up yet</div>';
+}
+
+function renderLog(forceBottom) {
+  const log = $("#log");
+  if (!S.cur) { log.innerHTML = '<div class="placeholder">Choose a person or a group.</div>'; return; }
+  const key = curKey();
+  const nearBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
+  const items = [...S.msgs.values()].filter((m) => convKey(m) === key).sort((a, b) => a.seq - b.seq);
+  const pending = S.outbox.filter((e) => (e.to_type === "group" ? "g:" : "u:") + e.to === key);
+  log.textContent = "";
+  if (!items.length && !pending.length) {
+    const d = document.createElement("div"); d.className = "empty"; d.textContent = "No messages yet. Say hello."; log.appendChild(d);
+  }
+  const add = (cls, who, text, meta) => {
+    const el = document.createElement("div"); el.className = "msg " + cls;
+    if (who) { const w = document.createElement("div"); w.className = "who"; w.textContent = who; el.appendChild(w); }
+    const t = document.createElement("div"); t.textContent = text; el.appendChild(t);
+    const mt = document.createElement("div"); mt.className = "meta"; mt.textContent = meta; el.appendChild(mt);
+    log.appendChild(el);
+  };
+  items.forEach((m) => {
+    const mine = m.from === S.user, rtt = S.rttBySeq[m.seq];
+    add(mine ? "me" : "", !mine && m.to_type === "group" ? m.from : "", m.text,
+        fmtTime(m.ts) + (mine ? " · ✓ delivered" + (rtt != null ? ` · ${rtt} ms` : "") : ""));
+  });
+  pending.forEach((e) => {
+    if (e.failed) add("me failed", "", e.text, "not sent: " + e.failed);
+    else add("me pending", "", e.text, S.state === "online" ? "sending…" : "waiting for network — will send automatically");
+  });
+  if (forceBottom || nearBottom) log.scrollTop = log.scrollHeight;
+}
+
+function updateComposer() {
+  const ok = !!S.cur && (S.cur.type === "user" || S.groups.some((g) => g.n === S.cur.name && g.joined));
+  $("#text").disabled = !ok; $("#sendBtn").disabled = !ok;     // typing stays possible while offline
+  $("#leave").classList.toggle("hidden", !(S.cur && S.cur.type === "group"));
+}
+
+function openConv(type, name) {
+  S.cur = { type, name };
+  delete S.unread[curKey()];
+  $("#title").textContent = (type === "group" ? "# " : "") + name;
+  $("#app").classList.add("in-chat");
+  updateComposer(); renderList(); renderLog(true);
+  if (matchMedia("(min-width: 761px)").matches) $("#text").focus();
+}
+function joinGroup(name) {
+  S.transport && S.transport.send({ t: "join", group: name });
+  S.groups = S.groups.map((g) => g.n === name ? { ...g, joined: true } : g);   // optimistic; server confirms
+  openConv("group", name);
+}
+$("#newGroupForm").onsubmit = (e) => {
+  e.preventDefault();
+  const n = $("#newGroup").value.trim();
+  if (!/^[A-Za-z0-9_\-]{1,32}$/.test(n)) { toast("Group name: letters, digits, _ or -"); return; }
+  $("#newGroup").value = ""; joinGroup(n);
+};
+$("#leave").onclick = () => {
+  if (!S.cur || S.cur.type !== "group") return;
+  S.transport && S.transport.send({ t: "leave", group: S.cur.name });
+  S.cur = null; $("#title").textContent = "Pick a conversation"; $("#app").classList.remove("in-chat"); updateComposer(); renderLog();
+};
+$("#back").onclick = () => { $("#app").classList.remove("in-chat"); };
+$("#composer").onsubmit = (e) => {
+  e.preventDefault();
+  const text = $("#text").value.trim();
+  if (!text) return;
+  $("#text").value = ""; sendMessage(text);
+};
+$("#proto").value = S.proto;
+$("#proto").onchange = () => { S.proto = $("#proto").value; localStorage.setItem("chat:proto", S.proto); S.rtt = null; reconnectNow(); };
+
+/* ------------------------------ start / stop ------------------------------ */
+function start(user, token) {
+  S.user = user; S.token = token; load();
+  $("#auth").classList.add("hidden"); $("#app").classList.remove("hidden");
+  renderList(); updateComposer(); openTransport();
+}
+function stop() { closeTransport(); clearTimeout(S.reconnectTimer); S.user = null; }
+
+(function boot() {
+  try {
+    const s = JSON.parse(localStorage.getItem("chat:session") || "null");
+    if (s && s.user && s.token) { start(s.user, s.token); return; }
+  } catch (e) { /* fall through to sign-in */ }
+})();
+</script>
+</body>
+</html>
