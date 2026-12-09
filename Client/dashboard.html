@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chat server metrics</title>
+<style>
+  :root { --fog:#E6ECF1; --paper:#fff; --ink:#12202B; --soft:#5B6B78; --line:#D3DCE3; --signal:#1F5FBF; --green:#1E8E5A; --amber:#A85F00;
+          --font: "Avenir Next","Segoe UI Variable","Segoe UI",system-ui,sans-serif; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.4 var(--font); background:var(--fog); color:var(--ink); padding:20px; }
+  h1 { margin:0 0 4px; font-size:24px; letter-spacing:-.02em; }
+  .sub { color:var(--soft); margin-bottom:18px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:12px; margin-bottom:16px; }
+  .stat { background:var(--paper); border:1px solid var(--line); border-radius:12px; padding:12px 14px; }
+  .stat .v { font-size:28px; font-weight:650; letter-spacing:-.02em; }
+  .stat .k { color:var(--soft); font-size:13px; }
+  .panel { background:var(--paper); border:1px solid var(--line); border-radius:12px; padding:14px; margin-bottom:16px; overflow-x:auto; }
+  .panel h2 { margin:0 0 10px; font-size:15px; }
+  table { border-collapse:collapse; width:100%; font-size:14px; }
+  th,td { text-align:left; padding:6px 10px 6px 0; border-bottom:1px solid var(--line); white-space:nowrap; }
+  th { color:var(--soft); font-weight:600; }
+  #log { font:13px/1.5 ui-monospace,Menlo,Consolas,monospace; max-height:240px; overflow:auto; }
+  #log div span { color:var(--soft); margin-right:8px; }
+  svg { width:100%; height:90px; display:block; }
+  .err { color:#B3261E; }
+</style>
+</head>
+<body>
+<h1>Server metrics</h1>
+<div class="sub">Refreshes every second · <span id="status">connecting…</span></div>
+
+<div class="grid" id="stats"></div>
+
+<div class="panel"><h2>Messages per second (last 60 s)</h2><svg id="spark" viewBox="0 0 600 90" preserveAspectRatio="none"></svg></div>
+
+<div class="panel"><h2>Live connections</h2>
+  <table><thead><tr><th>#</th><th>User</th><th>Protocol</th><th>Peer (IP:port)</th><th>Age (s)</th><th>Queued frames</th></tr></thead>
+  <tbody id="sessions"></tbody></table>
+</div>
+
+<div class="panel"><h2>Event log</h2><div id="log"></div></div>
+
+<script>
+const fmtBytes = (n) => n < 1024 ? n + " B" : n < 1048576 ? (n/1024).toFixed(1) + " KB" : (n/1048576).toFixed(2) + " MB";
+const card = (k, v) => `<div class="stat"><div class="v">${v}</div><div class="k">${k}</div></div>`;
+async function tick() {
+  try {
+    const m = await (await fetch("/metrics", { cache: "no-store" })).json();
+    document.getElementById("status").textContent = "live";
+    document.getElementById("status").className = "";
+    const c = m.active_connections;
+    document.getElementById("stats").innerHTML =
+      card("Active connections", c.total) + card("WebSocket / SSE", c.ws + " / " + c.sse) +
+      card("Users online / registered", m.users_online + " / " + m.users_registered) +
+      card("Messages stored", m.messages_total) + card("Messages / s (5 s avg)", m.msgs_per_sec) +
+      card("Inbound / s", fmtBytes(m.bytes_in_per_sec)) + card("Outbound / s", fmtBytes(m.bytes_out_per_sec)) +
+      card("Total in / out", fmtBytes(m.bytes_in_total) + " / " + fmtBytes(m.bytes_out_total)) +
+      card("Send processing (avg / p95)", m.send_processing_ms.avg + " / " + m.send_processing_ms.p95 + " ms") +
+      card("Duplicates suppressed", m.duplicates_suppressed) + card("TCP opened / closed", m.tcp_connections_opened + " / " + m.tcp_connections_closed) +
+      card("Errors · slow clients kicked", m.errors + " · " + m.kicked_slow_clients) + card("Uptime", Math.round(m.uptime_s) + " s");
+    // sparkline
+    const s = m.series.messages, max = Math.max(5, ...s), w = 600 / (s.length - 1);
+    const pts = s.map((v, i) => `${(i * w).toFixed(1)},${(85 - (v / max) * 78).toFixed(1)}`).join(" ");
+    document.getElementById("spark").innerHTML =
+      `<polyline points="${pts}" fill="none" stroke="#1F5FBF" stroke-width="2" vector-effect="non-scaling-stroke"/>` +
+      `<text x="4" y="12" font-size="11" fill="#5B6B78">peak ${max}/s</text>`;
+    document.getElementById("sessions").innerHTML = m.sessions.map((x) =>
+      `<tr><td>${x.id}</td><td>${esc(x.user)}</td><td>${x.proto === "ws" ? "WebSocket" : "HTTP+SSE"}</td><td>${esc(x.peer)}</td><td>${x.age_s}</td><td>${x.queued}</td></tr>`).join("")
+      || '<tr><td colspan="6">no connections</td></tr>';
+    document.getElementById("log").innerHTML = m.events.slice().reverse().map((e) => `<div><span>${e.t}</span>${esc(e.msg)}</div>`).join("");
+  } catch (e) {
+    const st = document.getElementById("status"); st.textContent = "server unreachable"; st.className = "err";
+  }
+}
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+tick(); setInterval(tick, 1000);
+</script>
+</body>
+</html>
